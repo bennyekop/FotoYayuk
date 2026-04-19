@@ -1,0 +1,112 @@
+// Prisma Schema for White-label Face Recognition Photo Gallery
+// MySQL-compatible with optimized types for face descriptors
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+/// User model for Admin and Photographer roles
+model User {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  password  String
+  role      Role     @default(PHOTOGRAPHER)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  events    Event[]        @relation("PhotographerEvents")
+  assignedEvents Event[]   @relation("AssignedEvents")
+
+  @@index([email])
+  @@index([role])
+}
+
+enum Role {
+  ADMIN
+  PHOTOGRAPHER
+}
+
+/// Event model with customizable branding
+model Event {
+  id                String      @id @default(uuid())
+  photographerId    String
+  photographer      User        @relation(fields: [photographerId], references: [id], map: "Event_photographerId_fkey", name: "PhotographerEvents")
+  assignedUserId    String?     // User assigned to manage this event (optional)
+  assignedUser      User?       @relation(fields: [assignedUserId], references: [id], map: "Event_assignedUserId_fkey", name: "AssignedEvents")
+  name              String
+  slug              String      @unique
+  primaryColor      String      @default("#4F46E5")
+  secondaryColor    String      @default("#06B6D4")
+  logoUrl           String?
+  logoS3Key         String?     // S3 object key for logo
+  logoS3Bucket      String?     // S3 bucket name for logo
+  heroImageUrl      String?
+  heroS3Key         String?     // S3 object key for hero image
+  heroS3Bucket      String?     // S3 bucket name for hero image
+  eventDescription  String?     @db.Text
+  eventDate         DateTime?
+  location          String?
+  status            EventStatus @default(DRAFT)
+  faceRecognitionProvider String @default("cpu") // "cpu", "luxand", "hybrid", "faceplusplus"
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+  photos            Photo[]
+
+  @@index([slug])
+  @@index([photographerId])
+  @@index([assignedUserId])
+  @@index([status])
+}
+
+enum EventStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+/// Photo model with face descriptors storage
+model Photo {
+  id              String        @id @default(uuid())
+  eventId         String
+  event           Event         @relation(fields: [eventId], references: [id])
+  url             String
+  s3Key           String?       // S3 object key
+  s3Bucket        String?       // S3 bucket name
+  faceDescriptors String?       @db.LongText
+  faceTokens      String?       @db.LongText  // Face++ face tokens
+  luxandPersonIds String?       @db.LongText
+  luxandApiCalls  Int           @default(0)
+  processingService String?     // "luxand", "cpu", "hybrid", "faceplusplus", "aws"
+  status          PhotoStatus   @default(PENDING)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@index([eventId])
+  @@index([status])
+}
+
+/// API Usage Log for tracking API usage (Luxand, Face++, CPU)
+model ApiUsageLog {
+  id        String   @id @default(uuid())
+  service   String   // "luxand", "faceplusplus", or "cpu"
+  action    String   // "detect", "enroll", "identify", "search"
+  timestamp DateTime @default(now())
+  success   Boolean  @default(true)
+  photoId   String?
+  eventId   String?
+
+  @@index([service])
+  @@index([timestamp])
+  @@index([eventId])
+}
+
+enum PhotoStatus {
+  PENDING
+  PROCESSING
+  PROCESSED
+  FAILED
+}

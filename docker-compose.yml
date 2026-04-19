@@ -1,0 +1,150 @@
+# White-label Face Recognition Photo Gallery - Docker Compose
+# Orchestrates: app, worker, mysql, phpmyadmin, redis
+# 
+# IMPORTANT: Credentials are stored in backend/.env file
+# NEVER commit .env to Git!
+
+version: '3.8'
+
+services:
+  # Main Express.js Application
+  app:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: face-gallery-app
+    restart: unless-stopped
+    ports:
+      - "3001:3000"
+    env_file:
+      - ./backend/.env
+    volumes:
+      - ./backend/uploads:/app/uploads
+      - ./backend/src:/app/src
+      - ./frontend/dist:/frontend/dist
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    networks:
+      - face-gallery-network
+    command: >
+      sh -c "npx prisma migrate deploy &&
+             npx prisma generate &&
+             node src/server.js"
+
+  # AI Worker for Face Processing
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: face-gallery-worker
+    restart: unless-stopped
+    env_file:
+      - ./backend/.env
+    volumes:
+      - ./backend/uploads:/app/uploads
+      - ./backend/src:/app/src
+    depends_on:
+      - app
+      - mysql
+      - redis
+    networks:
+      - face-gallery-network
+    command: >
+      sh -c "node src/workers/photoWorker.js"
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"const fs=require('fs'); const log=fs.readFileSync('/app/logs/combined.log','utf8'); if(log.includes('Photo worker started')) process.exit(0); else process.exit(1);\""]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  # MySQL Database
+  mysql:
+    image: mysql:8.0
+    container_name: face-gallery-mysql
+    restart: unless-stopped
+    environment:
+      - MYSQL_ROOT_PASSWORD=rootpassword
+      - MYSQL_DATABASE=face_gallery
+      - MYSQL_USER=faceuser
+      - MYSQL_PASSWORD=facepassword
+    volumes:
+      - mysql_data:/var/lib/mysql
+    ports:
+      - "3306:3306"
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-prootpassword"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - face-gallery-network
+
+  # phpMyAdmin for Database Management
+  phpmyadmin:
+    image: phpmyadmin:latest
+    container_name: face-gallery-phpmyadmin
+    restart: unless-stopped
+    environment:
+      - PMA_HOST=mysql
+      - PMA_PORT=3306
+      - PMA_USER=root
+      - PMA_PASSWORD=rootpassword
+      - UPLOAD_LIMIT=100M
+    ports:
+      - "8082:80"
+    depends_on:
+      - mysql
+    networks:
+      - face-gallery-network
+
+  # Redis for BullMQ Queue
+  redis:
+    image: redis:7-alpine
+    container_name: face-gallery-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - face-gallery-network
+
+  # Nginx Reverse Proxy
+  nginx:
+    image: nginx:alpine
+    container_name: face-gallery-nginx
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - app
+    networks:
+      - face-gallery-network
+    healthcheck:
+      test: ["CMD", "nginx", "-t"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+networks:
+  face-gallery-network:
+    driver: bridge
+
+volumes:
+  mysql_data:
+    driver: local
+  redis_data:
+    driver: local

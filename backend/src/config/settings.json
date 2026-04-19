@@ -1,0 +1,34 @@
+{
+  "uploads": {
+    "maxFileSize": 52428800,
+    "maxFilesPerUpload": 100,
+    "allowedFileTypes": [
+      "image/jpeg",
+      "image/png",
+      "image/gif",
+      "image/webp"
+    ]
+  },
+  "rateLimit": {
+    "apiRequestsPerWindow": 200,
+    "authRequestsPerWindow": 50,
+    "searchRequestsPerWindow": 20,
+    "windowMs": 900000
+  },
+  "faceRecognition": {
+    "detectionThreshold": 0.65,
+    "searchThreshold": 0.58,
+    "workerConcurrency": 2,
+    "maxPhotosPerEvent": 10000,
+    "provider": "aws"
+  },
+  "events": {
+    "maxEventsPerPhotographer": 50,
+    "maxPhotosPerEvent": 5000
+  },
+  "security": {
+    "jwtExpiresIn": "7d",
+    "sessionTimeout": 86400000,
+    "maxLoginAttempts": 10
+  }
+}
